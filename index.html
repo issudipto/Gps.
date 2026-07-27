@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPS স্পিডোমিটার</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', 'Noto Sans Bengali', sans-serif;
+    background: radial-gradient(circle at 50% 0%, #1a2332, #05070d 70%);
+    color: #e8ecf5;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 40px;
+  }
+  h1 {
+    font-size: 1.1rem;
+    color: #7fd4ff;
+    letter-spacing: 1px;
+    margin-bottom: 18px;
+    font-weight: 500;
+  }
+  .dial-wrap {
+    position: relative;
+    width: 280px;
+    height: 280px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  svg { position: absolute; top: 0; left: 0; transform: rotate(-90deg); }
+  .track { fill: none; stroke: #1c2536; stroke-width: 14; }
+  .progress {
+    fill: none;
+    stroke: #38e0c4;
+    stroke-width: 14;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.25s ease, stroke 0.3s ease;
+  }
+  .speed-core {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 2;
+  }
+  .speed-value {
+    font-size: 3.6rem;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .speed-unit {
+    font-size: 0.95rem;
+    color: #8ea3c0;
+    margin-top: 4px;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px dashed #4a5a75;
+    padding-bottom: 2px;
+  }
+  .status {
+    margin-top: 18px;
+    font-size: 0.85rem;
+    color: #8ea3c0;
+    text-align: center;
+    min-height: 20px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    width: 100%;
+    max-width: 340px;
+    margin-top: 22px;
+  }
+  .card {
+    background: #101826;
+    border: 1px solid #1e2a3d;
+    border-radius: 14px;
+    padding: 14px;
+    text-align: center;
+  }
+  .card .label { font-size: 0.72rem; color: #7186a3; margin-bottom: 4px; }
+  .card .val { font-size: 1.3rem; font-weight: 600; color: #e8ecf5; font-variant-numeric: tabular-nums; }
+  .btn-row {
+    display: flex;
+    gap: 12px;
+    margin-top: 26px;
+    width: 100%;
+    max-width: 340px;
+  }
+  button {
+    flex: 1;
+    padding: 14px;
+    border-radius: 12px;
+    border: none;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #startBtn { background: #38e0c4; color: #04211c; }
+  #resetBtn { background: #1e2a3d; color: #cdd8ea; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .badge {
+    margin-top: 14px;
+    font-size: 0.8rem;
+    padding: 6px 14px;
+    border-radius: 20px;
+    background: #101826;
+    border: 1px solid #1e2a3d;
+    color: #9db4d4;
+  }
+</style>
+</head>
+<body>
+
+<h1>🛰️ জিপিএস স্পিডোমিটার</h1>
+
+<div class="dial-wrap">
+  <svg width="280" height="280">
+    <circle class="track" cx="140" cy="140" r="120"></circle>
+    <circle class="progress" id="progressRing" cx="140" cy="140" r="120"
+      stroke-dasharray="754" stroke-dashoffset="754"></circle>
+  </svg>
+  <div class="speed-core">
+    <div class="speed-value" id="speedValue">0.0</div>
+    <div class="speed-unit" id="unitToggle">কিমি/ঘণ্টা (পরিবর্তনের জন্য ট্যাপ করুন)</div>
+  </div>
+</div>
+
+<div class="status" id="statusText">শুরু করতে নিচের বাটনে চাপ দিন</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="label">সর্বোচ্চ গতি</div>
+    <div class="val" id="maxSpeed">0.0</div>
+  </div>
+  <div class="card">
+    <div class="label">গড় গতি</div>
+    <div class="val" id="avgSpeed">0.0</div>
+  </div>
+  <div class="card">
+    <div class="label">দূরত্ব (কিমি)</div>
+    <div class="val" id="distance">0.00</div>
+  </div>
+  <div class="card">
+    <div class="label">GPS নির্ভুলতা (মি)</div>
+    <div class="val" id="accuracy">--</div>
+  </div>
+</div>
+
+<div class="btn-row">
+  <button id="startBtn">▶ শুরু করুন</button>
+  <button id="resetBtn">রিসেট</button>
+</div>
+
+<div class="badge" id="modeGuess">মোড: --</div>
+
+<script>
+let unit = 'kmh'; // kmh or mph
+let watchId = null;
+let lastPos = null;
+let maxSpeedVal = 0;
+let totalDistance = 0; // meters
+let speedSum = 0;
+let speedCount = 0;
+let tracking = false;
+
+const speedValueEl = document.getElementById('speedValue');
+const statusText = document.getElementById('statusText');
+const maxSpeedEl = document.getElementById('maxSpeed');
+const avgSpeedEl = document.getElementById('avgSpeed');
+const distanceEl = document.getElementById('distance');
+const accuracyEl = document.getElementById('accuracy');
+const modeGuessEl = document.getElementById('modeGuess');
+const progressRing = document.getElementById('progressRing');
+const unitToggle = document.getElementById('unitToggle');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+const CIRC = 2 * Math.PI * 120; // 753.98
+progressRing.setAttribute('stroke-dasharray', CIRC.toFixed(1));
+
+function convertSpeed(mps) {
+  if (unit === 'kmh') return mps * 3.6;
+  return mps * 2.23694;
+}
+
+function unitLabel() {
+  return unit === 'kmh' ? 'কিমি/ঘণ্টা' : 'মাইল/ঘণ্টা';
+}
+
+function updateRing(speedKmh) {
+  const maxDial = 120; // dial maxes at 120 km/h equivalent scale
+  const ratio = Math.min(speedKmh / maxDial, 1);
+  const offset = CIRC * (1 - ratio);
+  progressRing.style.strokeDashoffset = offset.toFixed(1);
+  let color = '#38e0c4';
+  if (speedKmh > 40) color = '#ffd43b';
+  if (speedKmh > 80) color = '#ff6b6b';
+  progressRing.style.stroke = color;
+}
+
+function guessMode(kmh) {
+  if (kmh < 1) return 'স্থির';
+  if (kmh <= 6) return 'হাঁটা 🚶';
+  if (kmh <= 20) return 'সাইকেল/ধীর যান 🚲';
+  if (kmh <= 60) return 'বাস/গাড়ি 🚌';
+  if (kmh <= 160) return 'ট্রেন/হাইওয়ে গাড়ি 🚆';
+  return 'উচ্চগতি যান ✈️';
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2)**2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+}
+
+function handlePosition(pos) {
+  const { latitude, longitude, speed, accuracy } = pos.coords;
+  accuracyEl.textContent = accuracy ? accuracy.toFixed(1) : '--';
+
+  let mps = 0;
+  if (speed !== null && speed !== undefined && speed >= 0) {
+    mps = speed;
+  } else if (lastPos) {
+    const d = haversine(lastPos.lat, lastPos.lon, latitude, longitude);
+    const dt = (pos.timestamp - lastPos.time) / 1000;
+    mps = dt > 0 ? d / dt : 0;
+  }
+
+  if (lastPos) {
+    const d = haversine(lastPos.lat, lastPos.lon, latitude, longitude);
+    if (d > 0.5) totalDistance += d; // ignore GPS jitter under 0.5m
+  }
+  lastPos = { lat: latitude, lon: longitude, time: pos.timestamp };
+
+  const converted = convertSpeed(mps);
+  const kmh = mps * 3.6;
+  speedValueEl.textContent = converted.toFixed(1);
+  updateRing(kmh);
+
+  if (kmh > maxSpeedVal) {
+    maxSpeedVal = kmh;
+    maxSpeedEl.textContent = convertSpeed(maxSpeedVal / 3.6).toFixed(1);
+  }
+
+  if (kmh > 0.5) {
+    speedSum += kmh;
+    speedCount++;
+  }
+  if (speedCount > 0) {
+    avgSpeedEl.textContent = convertSpeed((speedSum / speedCount) / 3.6).toFixed(1);
+  }
+
+  distanceEl.textContent = (totalDistance / 1000).toFixed(2);
+  modeGuessEl.textContent = 'মোড: ' + guessMode(kmh);
+  statusText.textContent = 'ট্র্যাকিং চলছে...';
+}
+
+function handleError(err) {
+  let msg = 'একটি ত্রুটি হয়েছে।';
+  if (err.code === 1) msg = 'লোকেশন অনুমতি দেওয়া হয়নি। দয়া করে ব্রাউজার সেটিংসে GPS অনুমতি দিন।';
+  else if (err.code === 2) msg = 'লোকেশন পাওয়া যাচ্ছে না। বাইরে খোলা জায়গায় যান।';
+  else if (err.code === 3) msg = 'লোকেশন পেতে সময় বেশি লাগছে, চেষ্টা চলছে...';
+  statusText.textContent = msg;
+}
+
+function startTracking() {
+  if (!navigator.geolocation) {
+    statusText.textContent = 'এই ডিভাইসে GPS সাপোর্ট নেই।';
+    return;
+  }
+  tracking = true;
+  startBtn.textContent = '⏸ থামান';
+  statusText.textContent = 'GPS সিগন্যাল খোঁজা হচ্ছে...';
+  watchId = navigator.geolocation.watchPosition(handlePosition, handleError, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 15000
+  });
+}
+
+function stopTracking() {
+  tracking = false;
+  startBtn.textContent = '▶ শুরু করুন';
+  statusText.textContent = 'থামানো হয়েছে';
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+}
+
+startBtn.addEventListener('click', () => {
+  if (tracking) stopTracking();
+  else startTracking();
+});
+
+resetBtn.addEventListener('click', () => {
+  maxSpeedVal = 0;
+  totalDistance = 0;
+  speedSum = 0;
+  speedCount = 0;
+  lastPos = null;
+  maxSpeedEl.textContent = '0.0';
+  avgSpeedEl.textContent = '0.0';
+  distanceEl.textContent = '0.00';
+  speedValueEl.textContent = '0.0';
+  updateRing(0);
+  modeGuessEl.textContent = 'মোড: --';
+});
+
+unitToggle.addEventListener('click', () => {
+  unit = unit === 'kmh' ? 'mph' : 'kmh';
+  unitToggle.textContent = unitLabel() + ' (পরিবর্তনের জন্য ট্যাপ করুন)';
+});
+
+// পেজ লোড হওয়ার সাথে সাথেই GPS অনুমতি চাওয়া এবং ট্র্যাকিং শুরু করা
+window.addEventListener('load', () => {
+  startTracking();
+});
+</script>
+</body>
+</html>
